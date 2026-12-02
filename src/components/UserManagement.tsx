@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -66,7 +66,25 @@ interface User {
   address?: string;
   activeOffers?: number;
   totalRevenue?: number;
+  awaitingReview?: boolean;
+  submittedAt?: string | null;
 }
+
+type StudentFilter = 'review' | 'unverified' | 'verified' | 'all';
+
+const STUDENT_FILTERS: Array<{ value: StudentFilter; label: string }> = [
+  { value: 'review', label: 'Waiting for review' },
+  { value: 'unverified', label: 'Not verified' },
+  { value: 'verified', label: 'Verified' },
+  { value: 'all', label: 'All students' },
+];
+
+const STUDENTS_PER_PAGE = 25;
+
+const daysAgo = (iso: string) => {
+  const days = Math.floor((Date.now() - new Date(iso).getTime()) / (24 * 60 * 60 * 1000));
+  return days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
+};
 
 interface UserManagementData {
   stats: {
@@ -77,12 +95,16 @@ interface UserManagementData {
     studentGrowth?: number;
   };
   users: User[];
+  pagination?: { page: number; perPage: number; total: number; pages: number };
+  counts?: Record<StudentFilter, number>;
 }
 
 export function UserManagement() {
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState<"students" | "merchants">("students");
   const [searchTerm, setSearchTerm] = useState("");
+  const [studentFilter, setStudentFilter] = useState<StudentFilter>('review');
+  const [page, setPage] = useState(1);
   const [isLoading, setIsLoading] = useState(true);
   const { isOpen, openModal, closeModal, modalProps } = useConfirmModal();
   const [userData, setUserData] = useState<UserManagementData>({
@@ -122,11 +144,7 @@ export function UserManagement() {
         description: `An email with login credentials has been sent to ${merchantEmail}.`,
       });
 
-      // Refresh merchants list
-      const response = await axiosInstance.get('/admin/users', {
-        params: { type: 'merchants' }
-      });
-      setUserData(response.data);
+      await fetchUsers();
 
       // Reset form
       setMerchantEmail("");
@@ -228,36 +246,36 @@ export function UserManagement() {
     setIsStudentReviewModalOpen(true);
   };
 
-  // Fetch user data
+  const fetchUsers = useCallback(async () => {
+    try {
+      setIsLoading(true);
+      const response = await axiosInstance.get('/admin/users', {
+        params: activeTab === 'students'
+          ? { type: activeTab, search: searchTerm, status: studentFilter, page, per_page: STUDENTS_PER_PAGE }
+          : { type: activeTab, search: searchTerm }
+      });
+      setUserData(response.data);
+    } catch (error) {
+      toast({
+        title: "Error Loading Data",
+        description: "Could not fetch user data. Please try again.",
+        variant: "destructive",
+      });
+      console.error("User data fetch error:", error);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [activeTab, searchTerm, studentFilter, page, toast]);
+
   useEffect(() => {
-    const fetchUserData = async () => {
-      try {
-        setIsLoading(true);
-        const response = await axiosInstance.get('/admin/users', {
-          params: {
-            type: activeTab,
-            search: searchTerm
-          }
-        });
-        setUserData(response.data);
-      } catch (error) {
-        toast({
-          title: "Error Loading Data",
-          description: "Could not fetch user data. Please try again.",
-          variant: "destructive",
-        });
-        console.error("User data fetch error:", error);
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    const debounceTimer = setTimeout(() => {
-      fetchUserData();
-    }, 300);
-
+    const debounceTimer = setTimeout(fetchUsers, 300);
     return () => clearTimeout(debounceTimer);
-  }, [activeTab, searchTerm, toast]);
+  }, [fetchUsers]);
+
+  // A new search or filter starts again from the first page
+  useEffect(() => {
+    setPage(1);
+  }, [activeTab, searchTerm, studentFilter]);
 
   const filteredUsers = userData.users.filter(user =>
     activeTab === 'students' ? user.type === 'student' : user.type === 'merchant'
@@ -266,11 +284,7 @@ export function UserManagement() {
   const handleApprove = async (merchantId: string) => {
     try {
       await axiosInstance.post(`/admin/merchants/${merchantId}/approve`);
-      // Refresh data
-      const response = await axiosInstance.get('/admin/users', {
-        params: { type: 'merchants' }
-      });
-      setUserData(response.data);
+      await fetchUsers();
 
       const merchant = userData.users.find(u => u.id === merchantId && u.type === 'merchant');
       toast({
@@ -289,11 +303,7 @@ export function UserManagement() {
   const handleReject = async (merchantId: string) => {
     try {
       await axiosInstance.post(`/admin/merchants/${merchantId}/reject`);
-      // Refresh data
-      const response = await axiosInstance.get('/admin/users', {
-        params: { type: 'merchants' }
-      });
-      setUserData(response.data);
+      await fetchUsers();
 
       const merchant = userData.users.find(u => u.id === merchantId && u.type === 'merchant');
       toast({
@@ -313,14 +323,10 @@ export function UserManagement() {
   const handleRequestStudentVerification = async (studentId: string) => {
 
     try {
-      await axiosInstance.post(`/admin/users/${studentId}/request-verification`);
-      // Refresh data
-      const response = await axiosInstance.get('/admin/users', {
-        params: { type: 'students' }
-      });
-      setUserData(response.data);
-
       const student = userData.users.find(u => u.id === studentId && u.type === 'student');
+      await axiosInstance.post(`/admin/users/${studentId}/request-verification`);
+      await fetchUsers();
+
       toast({
         title: "🎓 Student Verification Requested!",
         description: `${student?.name} will be notified once their verification is complete.`,
@@ -442,7 +448,7 @@ export function UserManagement() {
 
       {isStudentReviewModalOpen && (
         <Dialog open={isStudentReviewModalOpen} onOpenChange={setIsStudentReviewModalOpen}>
-          <StudentReviewModal isOpen={isStudentReviewModalOpen} onClose={() => setIsStudentReviewModalOpen(false)} studentId={selectedUser.id} />
+          <StudentReviewModal isOpen={isStudentReviewModalOpen} onClose={() => { setIsStudentReviewModalOpen(false); fetchUsers(); }} studentId={selectedUser.id} />
         </Dialog>
       )}
 
@@ -537,7 +543,7 @@ export function UserManagement() {
         <TabsList className="grid w-full grid-cols-2 bg-gray-100 p-1 rounded-lg">
           <TabsTrigger value="students" className="flex items-center gap-2 data-[state=active]:bg-white data-[state=active]:shadow-sm">
             <GraduationCap className="w-4 h-4" />
-            Students ({filteredUsers.filter(u => u.type === 'student').length})
+            Students ({userData.counts?.all ?? userData.stats.totalStudents})
           </TabsTrigger>
           <TabsTrigger value="merchants" className="flex items-center gap-2 data-[state=active]:bg-white data-[state=active]:shadow-sm">
             <Building2 className="w-4 h-4" />
@@ -552,6 +558,20 @@ export function UserManagement() {
                 <GraduationCap className="w-6 h-6 text-blue-600" />
                 Students
               </CardTitle>
+              <div className="flex flex-wrap gap-2 pt-3" role="group" aria-label="Show students">
+                {STUDENT_FILTERS.map(({ value, label }) => (
+                  <Button
+                    key={value}
+                    size="sm"
+                    variant={studentFilter === value ? "default" : "outline"}
+                    aria-pressed={studentFilter === value}
+                    onClick={() => setStudentFilter(value)}
+                  >
+                    {label}
+                    {userData.counts && <span className="ml-1.5 opacity-75">{userData.counts[value]}</span>}
+                  </Button>
+                ))}
+              </div>
             </CardHeader>
             <CardContent className="p-0">
               <div className="space-y-0">
@@ -559,6 +579,14 @@ export function UserManagement() {
                   <div className="p-6 flex items-center justify-center h-screen">
                     <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary"></div>
                   </div>
+                ) : filteredUsers.length === 0 ? (
+                  <p className="p-10 text-center text-gray-500">
+                    {searchTerm
+                      ? 'No students match your search.'
+                      : studentFilter === 'review'
+                        ? 'No uploads waiting for review.'
+                        : 'No students here yet.'}
+                  </p>
                 ) : (
                   filteredUsers
                     .filter(user => user.type === 'student')
@@ -583,17 +611,20 @@ export function UserManagement() {
                               <h3 className="font-semibold text-gray-900 text-lg">{student.name}</h3>
                               <Badge
                                 variant={student.verified ? "default" : "secondary"}
-                                className={`${getBadgeColor(student.verificationStatus)} font-medium`}
+                                className={`${getBadgeColor(student.awaitingReview ? 'in_progress' : student.verificationStatus)} font-medium`}
                               >
                                 {student.verified && student.verificationStatus === 'completed'
                                   ? "Verified"
-                                  : student.verificationStatus === 'in_progress' ? "Pending"
+                                  : student.awaitingReview ? "Waiting for review"
                                     : student.verificationStatus === 'failed' ? "Failed"
                                       : student.verificationStatus === 'rejected' ? "Rejected"
                                         : student.verificationStatus === 'requested' ? "Requested"
                                           : "Not Verified"
                                 }
                               </Badge>
+                              {student.awaitingReview && student.submittedAt && (
+                                <span className="text-sm text-gray-500">Sent {daysAgo(student.submittedAt)}</span>
+                              )}
                             </div>
                             <div className="flex items-center gap-4 text-sm text-gray-600 mb-2">
                               <span className="flex items-center gap-1">
@@ -627,7 +658,7 @@ export function UserManagement() {
                         </div>
                         <div className="flex items-center gap-2">
                           <div className="flex gap-2">
-                            {!student.verified && ['in_progress', 'failed', 'rejected'].includes(student.verificationStatus) && (
+                            {!student.verified && (student.awaitingReview || ['in_progress', 'failed', 'rejected'].includes(student.verificationStatus)) && (
                               <Button
                                 size="sm"
                                 variant="outline"
@@ -641,7 +672,7 @@ export function UserManagement() {
                                 Review
                               </Button>
                             )}
-                            {student.verificationStatus === 'pending' && (
+                            {student.verificationStatus === 'pending' && !student.awaitingReview && (
                               <Button
                                 size="sm"
                                 className="bg-blue-600 hover:bg-blue-700 shadow-sm"
@@ -682,6 +713,32 @@ export function UserManagement() {
                       </div>
                     )))}
               </div>
+              {userData.pagination && userData.pagination.total > 0 && (
+                <div className="flex items-center justify-between border-t px-6 py-4 text-sm text-gray-600">
+                  <span>
+                    Showing {(userData.pagination.page - 1) * userData.pagination.perPage + 1}–
+                    {Math.min(userData.pagination.page * userData.pagination.perPage, userData.pagination.total)} of {userData.pagination.total}
+                  </span>
+                  <div className="flex gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={isLoading || page <= 1}
+                      onClick={() => setPage(p => p - 1)}
+                    >
+                      Previous
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={isLoading || page >= userData.pagination.pages}
+                      onClick={() => setPage(p => p + 1)}
+                    >
+                      Next
+                    </Button>
+                  </div>
+                </div>
+              )}
             </CardContent>
           </Card>
         </TabsContent>
