@@ -4,11 +4,13 @@ import { useToast } from "@/hooks/use-toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
-import { AlertTriangle, ChevronDown, ChevronUp, KeyRound, Pencil, Shuffle } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronUp, KeyRound, Pencil, RefreshCw, Shuffle } from "lucide-react";
 
 const CAMPAIGN = "studentxmas";
 
@@ -19,6 +21,7 @@ interface AdminDrop {
   kind: "airtime" | "voucher" | "crew"; quantity: number; crewSize: number | null; pickAt: string;
   status: "upcoming" | "picked"; readyToPick: boolean; approvalStatus: "not_picked" | "pending" | "approved";
   venuePinSet: boolean; run: DropRun | null;
+  reshuffles: number; lastReshuffle: { at: string; by: string } | null;
 }
 interface Recipient {
   id: string; dropId: string; drop: string; kind: string; name: string; email: string; phone: string | null;
@@ -34,6 +37,8 @@ const when = (iso: string) => new Date(iso).toLocaleString("en-GB", {
   weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Africa/Nairobi",
 });
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Africa/Nairobi" });
+/** A, B, C… for each selected winner, so admins can say which one to replace. */
+const slot = (i: number) => (i < 26 ? String.fromCharCode(65 + i) : String(i + 1));
 const message = (error: unknown, fallback: string) =>
   (error as { response?: { data?: { message?: string } } })?.response?.data?.message || fallback;
 
@@ -48,6 +53,9 @@ export const DropsManagement = () => {
   const [pin, setPin] = useState("");
   const [editing, setEditing] = useState<AdminDrop | null>(null);
   const [form, setForm] = useState({ title: "", brand: "", badge: "", subtext: "", description: "", coverImage: "" });
+  const [reshuffling, setReshuffling] = useState<AdminDrop | null>(null);
+  const [reshuffleAll, setReshuffleAll] = useState(true);
+  const [toReplace, setToReplace] = useState<string[]>([]);
 
   const load = useCallback(async () => {
     try {
@@ -82,6 +90,31 @@ export const DropsManagement = () => {
     act(`pick-${drop.id}`, () => axiosInstance.post(`/drops/admin/drops/${drop.id}/pick`), `${drop.title} winners selected`);
   const approveWinners = (drop: AdminDrop) =>
     act(`approve-${drop.id}`, () => axiosInstance.post(`/drops/admin/drops/${drop.id}/approve`), `${drop.title} winners approved and notified`);
+  const startReshuffle = (drop: AdminDrop) => {
+    setReshuffleAll(true);
+    setToReplace([]);
+    setReshuffling(drop);
+  };
+  const reshuffle = async () => {
+    if (!reshuffling) return;
+    const drop = reshuffling;
+    setBusy("reshuffle");
+    try {
+      const { data } = await axiosInstance.post(`/drops/admin/drops/${drop.id}/reshuffle`,
+        reshuffleAll ? { all: true } : { pickIds: toReplace });
+      const result = data.data as { replaced: number; drawn: number; shortfall: number };
+      const short = result.shortfall > 0
+        ? `${result.shortfall} not awarded: there weren't enough other eligible students to draw from.` : undefined;
+      toast({ title: `${drop.title}: ${result.drawn === 1 ? "1 new winner" : `${result.drawn} new winners`} drawn`, description: short });
+      setReshuffling(null);
+      setOpen(drop.id);
+      await load();
+    } catch (error) {
+      toast({ title: "That didn't work", description: message(error, "Try again in a moment."), variant: "destructive" });
+    } finally {
+      setBusy(null);
+    }
+  };
   const markSent = (r: Recipient) =>
     act(`sent-${r.id}`, () => axiosInstance.post(`/drops/admin/picks/${r.id}/fulfilment`, { status: "sent" }), `Marked as sent to ${r.name}`);
   const savePin = () => pinFor &&
@@ -106,6 +139,7 @@ export const DropsManagement = () => {
   const awaitingApproval = overview.drops.filter((d) => d.approvalStatus === "pending");
   const needsPin = overview.drops.filter((d) => d.kind !== "airtime" && !d.venuePinSet && d.status === "upcoming");
   const airtimeToSend = recipients.filter((r) => r.kind === "airtime" && r.fulfilment === "pending");
+  const reshuffleWinners = reshuffling ? recipients.filter((r) => r.dropId === reshuffling.id) : [];
 
   return (
     <div className="space-y-6">
@@ -148,6 +182,7 @@ export const DropsManagement = () => {
                       <p className="text-sm text-gray-600">
                         Picked {when(drop.run.ranAt)}: {drop.run.picked} of {drop.run.eligible} eligible
                         {drop.run.shortfall > 0 ? `, ${drop.run.shortfall} not awarded (too few eligible)` : ""}
+                        {drop.lastReshuffle && ` · reshuffled ${drop.reshuffles === 1 ? "once" : `${drop.reshuffles} times`}, last ${when(drop.lastReshuffle.at)}`}
                       </p>
                     )}
                   </div>
@@ -164,6 +199,9 @@ export const DropsManagement = () => {
                   {drop.approvalStatus === "pending" && (
                     <Button size="sm" onClick={() => approveWinners(drop)} disabled={busy === `approve-${drop.id}`}>Approve winners</Button>
                   )}
+                  {drop.approvalStatus === "pending" && (
+                    <Button size="sm" variant="outline" onClick={() => startReshuffle(drop)}><RefreshCw className="mr-1 h-4 w-4" />Reshuffle</Button>
+                  )}
                   {drop.kind !== "airtime" && (
                     <Button size="sm" variant="outline" onClick={() => { setPin(""); setPinFor(drop); }}><KeyRound className="mr-1 h-4 w-4" />Venue PIN</Button>
                   )}
@@ -178,11 +216,12 @@ export const DropsManagement = () => {
                   <div className="mt-3 overflow-x-auto">
                     <table className="w-full text-sm">
                       <thead className="text-left text-gray-500">
-                        <tr><th className="py-2 pr-4">Student</th><th className="pr-4">Phone</th><th className="pr-4">Email</th><th className="pr-4">Reference</th><th className="pr-4">Status</th><th /></tr>
+                        <tr>{people.length > 1 && <th className="py-2 pr-3">Winner</th>}<th className="py-2 pr-4">Student</th><th className="pr-4">Phone</th><th className="pr-4">Email</th><th className="pr-4">Reference</th><th className="pr-4">Status</th><th /></tr>
                       </thead>
                       <tbody>
-                        {people.map((r) => (
+                        {people.map((r, i) => (
                           <tr key={r.id} className="border-t">
+                            {people.length > 1 && <td className="py-2 pr-3 font-semibold text-gray-500">{slot(i)}</td>}
                             <td className="py-2 pr-4 font-medium">{r.name}{r.crew.length > 0 && <span className="block text-xs text-gray-500">Crew: {r.crew.join(", ")}{r.crewComplete ? "" : " (not complete)"}</span>}</td>
                             <td className="pr-4">{r.phone ?? "—"}</td>
                             <td className="pr-4">{r.email}</td>
@@ -208,6 +247,62 @@ export const DropsManagement = () => {
           })}
         </CardContent>
       </Card>
+
+      <Dialog open={!!reshuffling} onOpenChange={(o) => !o && setReshuffling(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Reshuffle {reshuffling?.title}</DialogTitle>
+            <DialogDescription>
+              {reshuffleWinners.length === 0
+                ? "Draw again from the students who are eligible now."
+                : reshuffleWinners.length === 1
+                  ? `Draw someone else in place of ${reshuffleWinners[0].name}.`
+                  : "Draw new winners for this drop. Choose whether to replace everyone or only some of them."}
+              {" "}Replaced winners aren't drawn again for this drop, and nobody is told anything until you approve the winners.
+            </DialogDescription>
+          </DialogHeader>
+          {reshuffleWinners.length > 1 && (
+            <div className="space-y-4">
+              <RadioGroup value={reshuffleAll ? "all" : "some"} onValueChange={(v) => setReshuffleAll(v === "all")}>
+                <div className="flex items-center gap-2">
+                  <RadioGroupItem value="all" id="reshuffle-all" />
+                  <Label htmlFor="reshuffle-all">Reshuffle all {reshuffleWinners.length} winners</Label>
+                </div>
+                <div className="flex items-center gap-2">
+                  <RadioGroupItem value="some" id="reshuffle-some" />
+                  <Label htmlFor="reshuffle-some">Choose which winners to replace</Label>
+                </div>
+              </RadioGroup>
+              {!reshuffleAll && (
+                <div className="space-y-2 rounded-md border p-3">
+                  {reshuffleWinners.map((r, i) => (
+                    <div key={r.id} className="flex items-center gap-3">
+                      <Checkbox
+                        id={`replace-${r.id}`}
+                        checked={toReplace.includes(r.id)}
+                        onCheckedChange={(c) => setToReplace((ids) => (c === true ? [...ids, r.id] : ids.filter((id) => id !== r.id)))}
+                      />
+                      <Label htmlFor={`replace-${r.id}`} className="font-normal">
+                        <span className="mr-2 font-semibold text-gray-500">{slot(i)}</span>{r.name}
+                        <span className="ml-2 text-gray-500">{r.phone ?? r.email}</span>
+                      </Label>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setReshuffling(null)}>Cancel</Button>
+            <Button onClick={reshuffle} disabled={busy === "reshuffle" || (!reshuffleAll && reshuffleWinners.length > 1 && toReplace.length === 0)}>
+              <RefreshCw className="mr-1 h-4 w-4" />
+              {reshuffleAll || reshuffleWinners.length <= 1
+                ? "Reshuffle"
+                : `Replace ${toReplace.length > 0 ? toReplace.map((id) => slot(reshuffleWinners.findIndex((r) => r.id === id))).sort().join(", ") : "selected"}`}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={!!pinFor} onOpenChange={(o) => !o && setPinFor(null)}>
         <DialogContent>
