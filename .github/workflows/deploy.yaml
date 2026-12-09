@@ -1,16 +1,20 @@
-name: Deploy Admin Frontend to FTP v2
+name: Deploy admin portal
+
+# A push to master deploys the live admin portal; a push to staging deploys the
+# staging copy, which uses the staging API (see docs/staging.md in the backend).
 
 on:
   push:
     branches:
+      - master
       - staging
 
 jobs:
   build-and-deploy:
-    name: Build and Deploy Frontend
+    name: Deploy to ${{ github.ref_name == 'master' && 'production' || 'staging' }}
     runs-on: ubuntu-latest
     env:
-      VITE_SERVER_HEAD: https://api.studentx.co.ke/api/v1
+      VITE_SERVER_HEAD: ${{ github.ref_name == 'master' && 'https://api.studentx.co.ke/api/v1' || 'https://staging.api.studentx.co.ke/api/v1' }}
     defaults:
       run:
         working-directory: ./
@@ -53,7 +57,7 @@ jobs:
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
           local-dir: ./dist/
-          server-dir: "./public_html/admin.studentx.co.ke/"
+          server-dir: ${{ github.ref_name == 'master' && './public_html/admin.studentx.co.ke/' || './public_html/staging.admin.studentx.co.ke/' }}
           exclude: |
             **/.DS_Store
             **/Thumbs.db
