@@ -2,6 +2,8 @@ name: Deploy admin portal
 
 # A push to master deploys the live admin portal; a push to staging deploys the
 # staging copy, which uses the staging API (see docs/staging.md in the backend).
+# Each production deploy is a release (v1.4.2), published on GitHub afterwards.
+# See .github/scripts/next-version.sh for how the number is chosen.
 
 on:
   push:
@@ -13,6 +15,8 @@ jobs:
   build-and-deploy:
     name: Deploy to ${{ github.ref_name == 'master' && 'production' || 'staging' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     env:
       VITE_SERVER_HEAD: ${{ github.ref_name == 'master' && 'https://api.studentx.co.ke/api/v1' || 'https://staging.api.studentx.co.ke/api/v1' }}
     defaults:
@@ -23,7 +27,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          # The whole history and its tags, to work out the next version.
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -50,6 +55,22 @@ jobs:
           fi
           echo "Build validation successful"
 
+      - name: Name the release
+        if: github.ref_name == 'master'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(bash .github/scripts/next-version.sh "$GITHUB_SHA")
+          echo "Release $version"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Record the version in the site
+        # Served as /version.json, to check which release is live.
+        run: |
+          printf '{"version": %s, "commit": "%s"}\n' \
+            "$( [ -n "$VERSION" ] && printf '"%s"' "$VERSION" || printf null )" "$GITHUB_SHA" > dist/version.json
+          cat dist/version.json
+
       - name: Deploy to FTP
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
@@ -65,6 +86,17 @@ jobs:
             **/node_modules/**
             **/.git*
             **/.git*/**
+
+      - name: Publish the release
+        if: github.ref_name == 'master'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            echo "$VERSION is already published"
+          else
+            gh release create "$VERSION" --target "$GITHUB_SHA" --title "$VERSION" --generate-notes
+          fi
 
       - name: Deployment Status
         if: always()
