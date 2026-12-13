@@ -10,8 +10,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { AlertTriangle, Check, ExternalLink, Pencil, Plus, RotateCcw, Search, X } from "lucide-react";
-import { JOB_STATUSES, JOB_TYPES, JobListing, JobListingInput, JobStatus } from "@/types/job";
+import { AlertTriangle, BarChart3, Check, ChevronDown, ChevronUp, ExternalLink, Flag, Pencil, Plus, RotateCcw, Search, X } from "lucide-react";
+import { JOB_STATUSES, JOB_TYPES, JobListing, JobListingInput, JobReport, JobStatus, JobWeek } from "@/types/job";
 
 const PER_PAGE = 20;
 const YEARS = [1, 2, 3, 4, 5, 6];
@@ -23,9 +23,12 @@ const REJECTION_REASONS = [
   "Already listed",
 ];
 
+/** Which listings are shown: one status, those with reports to look at, or all. */
+type View = JobStatus | "all" | "reported";
+
 interface Page {
   listings: JobListing[];
-  counts: Record<JobStatus, number>;
+  counts: Record<JobStatus | "reported", number>;
   pagination: { page: number; pages: number; total: number };
 }
 
@@ -44,6 +47,8 @@ const message = (error: unknown, fallback: string) =>
   (error as { response?: { data?: { message?: string } } })?.response?.data?.message || fallback;
 const typeLabel = (type: string | null) => JOB_TYPES.find((t) => t.value === type)?.label ?? "Type not set";
 const statusLabel = (status: JobStatus) => JOB_STATUSES.find((s) => s.value === status)?.label ?? status;
+const viewLabel = (view: View) => view === "all" ? "" : view === "reported" ? "reported " : `${statusLabel(view).toLowerCase()} `;
+const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-GB")} ${n === 1 ? one : many}`;
 const day = (iso: string) => new Date(iso.length === 10 ? `${iso}T12:00:00+03:00` : iso)
   .toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Africa/Nairobi" });
 /** Today in Kenya, as YYYY-MM-DD, which is what deadlines are compared with. */
@@ -88,7 +93,7 @@ const fromForm = (form: Form): JobListingInput => {
 /** Jobs: review listings before students see them, and add good ones found by hand. */
 export const JobsManagement = () => {
   const { toast } = useToast();
-  const [status, setStatus] = useState<JobStatus | "all">("pending");
+  const [status, setStatus] = useState<View>("pending");
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [pageNumber, setPageNumber] = useState(1);
@@ -103,6 +108,10 @@ export const JobsManagement = () => {
   const [rejecting, setRejecting] = useState<JobListing | null>(null);
   const [reason, setReason] = useState("");
   const [closing, setClosing] = useState<JobListing | null>(null);
+  const [reportsFor, setReportsFor] = useState<JobListing | null>(null);
+  const [reports, setReports] = useState<JobReport[] | null>(null);
+  const [weeks, setWeeks] = useState<JobWeek[] | null>(null);
+  const [showWeeks, setShowWeeks] = useState(false);
 
   // Search a moment after typing stops.
   useEffect(() => {
@@ -113,7 +122,11 @@ export const JobsManagement = () => {
   const load = useCallback(async () => {
     try {
       const { data } = await axiosInstance.get("/jobs/admin/listings", {
-        params: { status: status === "all" ? undefined : status, search: query || undefined, page: pageNumber, per_page: PER_PAGE },
+        params: {
+          status: status === "all" || status === "reported" ? undefined : status,
+          reported: status === "reported" ? "true" : undefined,
+          search: query || undefined, page: pageNumber, per_page: PER_PAGE,
+        },
       });
       setPage(data.data);
       setFailed(false);
@@ -124,6 +137,27 @@ export const JobsManagement = () => {
   }, [status, query, pageNumber, toast]);
 
   useEffect(() => { load(); }, [load]);
+
+  // How students are using jobs, week by week. Not essential, so a failure just hides it.
+  useEffect(() => {
+    axiosInstance.get("/jobs/admin/activity", { params: { weeks: 8 } })
+      .then(({ data }) => setWeeks(data.data.weeks)).catch(() => setWeeks(null));
+  }, []);
+
+  const openReports = async (job: JobListing) => {
+    setReports(null);
+    setReportsFor(job);
+    try {
+      const { data } = await axiosInstance.get(`/jobs/admin/listings/${job.id}/reports`);
+      setReports(data.data);
+    } catch (error) {
+      setReportsFor(null);
+      toast({ title: "Couldn't load the reports", description: message(error, "Try again in a moment."), variant: "destructive" });
+    }
+  };
+  const resolveReports = () => reportsFor &&
+    act("resolve", () => axiosInstance.post(`/jobs/admin/listings/${reportsFor.id}/reports/resolve`),
+      "Reports marked as dealt with", () => setReportsFor(null));
 
   const act = async (key: string, run: () => Promise<unknown>, done: string, after?: () => void) => {
     setBusy(key);
@@ -185,7 +219,7 @@ export const JobsManagement = () => {
     act(`reopen-${job.id}`, () => axiosInstance.post(`/jobs/admin/listings/${job.id}/reopen`),
       `${job.title} is waiting for review again`);
 
-  const chooseStatus = (value: JobStatus | "all") => { setStatus(value); setPageNumber(1); };
+  const chooseStatus = (value: View) => { setStatus(value); setPageNumber(1); };
 
   const checks = approving ? [
     { id: "link", label: `The apply link goes to ${approving.employer}'s own site or careers page`, detail: host(approving.applyUrl) },
@@ -197,11 +231,14 @@ export const JobsManagement = () => {
     ...(deadlinePassed(approving) ? ["The deadline has passed."] : []),
   ] : [];
 
-  const total = page ? Object.values(page.counts).reduce((a, b) => a + b, 0) : 0;
-  const tabs: { value: JobStatus | "all"; label: string; count?: number }[] = [
-    ...JOB_STATUSES.map((s) => ({ value: s.value, label: s.label, count: page?.counts[s.value] })),
+  const total = page ? JOB_STATUSES.reduce((sum, s) => sum + page.counts[s.value], 0) : 0;
+  const tabs: { value: View; label: string; count?: number; alert?: boolean }[] = [
+    ...JOB_STATUSES.map((s) => ({ value: s.value as View, label: s.label, count: page?.counts[s.value] })),
     { value: "all", label: "All", count: page ? total : undefined },
   ];
+  // Reported listings sit next to the review queue, as both need someone to act.
+  tabs.splice(1, 0, { value: "reported", label: "Reported", count: page?.counts.reported, alert: !!page?.counts.reported });
+  const thisWeek = weeks?.[weeks.length - 1];
 
   return (
     <div className="space-y-6">
@@ -213,11 +250,49 @@ export const JobsManagement = () => {
         <Button onClick={startAdd}><Plus className="mr-1 h-4 w-4" />Add a job</Button>
       </div>
 
+      {thisWeek && (
+        <Card>
+          <CardContent className="p-5">
+            <div className="flex flex-wrap items-center gap-x-8 gap-y-2">
+              <p className="flex items-center gap-2 font-medium text-gray-900"><BarChart3 className="h-4 w-4 text-green-600" />This week</p>
+              <p className="text-sm text-gray-600"><span className="text-lg font-semibold text-gray-900">{thisWeek.liveListings}</span> live</p>
+              <p className="text-sm text-gray-600"><span className="text-lg font-semibold text-gray-900">{thisWeek.views.toLocaleString("en-GB")}</span> views</p>
+              <p className="text-sm text-gray-600"><span className="text-lg font-semibold text-gray-900">{thisWeek.applyClicks.toLocaleString("en-GB")}</span> Apply clicks</p>
+              <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setShowWeeks((v) => !v)} aria-expanded={showWeeks}>
+                Last 8 weeks {showWeeks ? <ChevronUp className="ml-1 h-4 w-4" /> : <ChevronDown className="ml-1 h-4 w-4" />}
+              </Button>
+            </div>
+            {showWeeks && (
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="text-left text-gray-500">
+                    <tr><th className="py-2 pr-4 font-medium">Week of</th><th className="pr-4 text-right font-medium">Live listings</th><th className="pr-4 text-right font-medium">Views</th><th className="text-right font-medium">Apply clicks</th></tr>
+                  </thead>
+                  <tbody>
+                    {[...weeks!].reverse().map((w) => (
+                      <tr key={w.weekStart} className="border-t">
+                        <td className="py-2 pr-4">{day(w.weekStart)}</td>
+                        <td className="pr-4 text-right tabular-nums">{w.liveListings}</td>
+                        <td className="pr-4 text-right tabular-nums">{w.views.toLocaleString("en-GB")}</td>
+                        <td className="text-right tabular-nums">{w.applyClicks.toLocaleString("en-GB")}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p className="mt-2 text-xs text-gray-500">Weeks run Monday to Sunday. A student viewing the same job again on the same visit counts once. Nobody's views or clicks can be told apart.</p>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
       <div className="flex flex-wrap items-center gap-2">
         {tabs.map((tab) => (
           <Button key={tab.value} size="sm" variant={status === tab.value ? "default" : "outline"}
             className={status === tab.value ? "bg-green-600 hover:bg-green-700" : ""} onClick={() => chooseStatus(tab.value)}>
-            {tab.label}{tab.count !== undefined && <span className="ml-1.5 opacity-80">{tab.count}</span>}
+            {tab.label}{tab.count !== undefined && (
+              <span className={`ml-1.5 ${tab.alert && status !== tab.value ? "rounded-full bg-red-500 px-1.5 text-white" : "opacity-80"}`}>{tab.count}</span>
+            )}
           </Button>
         ))}
         <div className="relative ml-auto w-full sm:w-64">
@@ -232,8 +307,9 @@ export const JobsManagement = () => {
       )}
       {page && page.listings.length === 0 && (
         <Card><CardContent className="p-6 text-gray-500">
-          {query ? `No ${status === "all" ? "" : `${statusLabel(status as JobStatus).toLowerCase()} `}listings match "${query}".`
-            : status === "pending" ? "Nothing is waiting for review." : `No ${status === "all" ? "" : `${statusLabel(status as JobStatus).toLowerCase()} `}listings yet.`}
+          {query ? `No ${viewLabel(status)}listings match "${query}".`
+            : status === "pending" ? "Nothing is waiting for review."
+            : status === "reported" ? "No reports to look at." : `No ${viewLabel(status)}listings yet.`}
         </CardContent></Card>
       )}
 
@@ -253,7 +329,7 @@ export const JobsManagement = () => {
                     </p>
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="font-semibold text-gray-900">{job.title} <span className="font-normal text-gray-500">· {job.employer}</span></p>
-                      {status === "all" && <Badge variant={job.status === "live" ? "default" : "outline"}>{statusLabel(job.status)}</Badge>}
+                      {(status === "all" || status === "reported") && <Badge variant={job.status === "live" ? "default" : "outline"}>{statusLabel(job.status)}</Badge>}
                     </div>
                     {job.summary
                       ? <p className="line-clamp-4 whitespace-pre-line text-sm text-gray-700">{job.summary}</p>
@@ -267,6 +343,11 @@ export const JobsManagement = () => {
                     {job.status === "pending" && needs.length > 0 && (
                       <p className="flex items-center gap-1.5 text-sm text-amber-700"><AlertTriangle className="h-4 w-4" />Needs {needs.join(", ")} before it can go live</p>
                     )}
+                    {job.openReports > 0 && (
+                      <button type="button" onClick={() => openReports(job)} className="flex items-center gap-1.5 text-sm font-medium text-red-700 hover:underline">
+                        <Flag className="h-4 w-4" />{plural(job.openReports, "report")} from students to look at
+                      </button>
+                    )}
                     {job.status === "rejected" && job.rejectionReason && (
                       <p className="text-sm text-red-700">Rejected{job.rejectedBy && ` by ${person(job.rejectedBy)}`}{job.rejectedAt && ` on ${day(job.rejectedAt)}`}: {job.rejectionReason}</p>
                     )}
@@ -276,6 +357,9 @@ export const JobsManagement = () => {
                       {job.approvedAt && ` · approved by ${person(job.approvedBy)} on ${day(job.approvedAt)}`}
                       {job.closedAt && ` · closed by ${person(job.closedBy)} on ${day(job.closedAt)}`}
                     </p>
+                    {(job.status === "live" || job.status === "closed") && (
+                      <p className="text-xs text-gray-500">{plural(job.views, "view")} · {plural(job.applyClicks, "Apply click")}</p>
+                    )}
                   </div>
 
                   <div className="flex flex-col gap-2 lg:items-stretch">
@@ -476,11 +560,42 @@ export const JobsManagement = () => {
         </DialogContent>
       </Dialog>
 
+      <Dialog open={!!reportsFor} onOpenChange={(o) => !o && setReportsFor(null)}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Reports on {reportsFor?.title}</DialogTitle>
+            <DialogDescription>What students said is wrong. Who sent each report isn't kept.</DialogDescription>
+          </DialogHeader>
+          {!reports && <p className="text-sm text-gray-500">Loading reports…</p>}
+          {reports && (
+            <ul className="space-y-3">
+              {reports.map((r) => (
+                <li key={r.id} className={`rounded-md border p-3 text-sm ${r.resolvedAt ? "opacity-60" : ""}`}>
+                  <p className="font-medium text-gray-900">{r.reasonLabel}</p>
+                  {r.details && <p className="mt-1 whitespace-pre-line text-gray-700">{r.details}</p>}
+                  <p className="mt-1 text-xs text-gray-500">
+                    {day(r.reportedAt)}{r.resolvedAt && ` · dealt with${r.resolvedBy ? ` by ${person(r.resolvedBy)}` : ""} on ${day(r.resolvedAt)}`}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+          <DialogFooter className="gap-2">
+            {reportsFor?.status === "live" && (
+              <Button variant="outline" onClick={() => { const job = reportsFor; setReportsFor(null); setClosing(job); }}>Close listing</Button>
+            )}
+            <Button onClick={resolveReports} disabled={busy === "resolve" || !reports?.some((r) => !r.resolvedAt)}>
+              <Check className="mr-1 h-4 w-4" />It's fine, mark as dealt with
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={!!closing} onOpenChange={(o) => !o && setClosing(null)}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Close {closing?.title}?</DialogTitle>
-            <DialogDescription>Students stop seeing it straight away, and anyone opening its link is told it has closed. You can send it back for review later.</DialogDescription>
+            <DialogDescription>Students stop seeing it straight away, and anyone opening its link is told it has closed. Any reports on it are marked as dealt with. You can send it back for review later.</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setClosing(null)}>Cancel</Button>
