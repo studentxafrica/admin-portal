@@ -42,6 +42,30 @@ export interface JobListing {
 	rejectionReason: string | null;
 	closedAt: string | null;
 	closedBy: string | null;
+	/** Totals so far. They never say who viewed or clicked. */
+	views: number;
+	applyClicks: number;
+	/** Reports from students that nobody has dealt with yet. */
+	openReports: number;
+}
+
+/** Something a student said is wrong with a listing. Who sent it isn't kept. */
+export interface JobReport {
+	id: string;
+	reason: string;
+	reasonLabel: string;
+	details: string | null;
+	reportedAt: string;
+	resolvedAt: string | null;
+	resolvedBy: string | null;
+}
+
+/** One week (Monday to Sunday, Kenya time) of how students used jobs. */
+export interface JobWeek {
+	weekStart: string;
+	views: number;
+	applyClicks: number;
+	liveListings: number;
 }
 
 /** What the add and edit forms send. */
