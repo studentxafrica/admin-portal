@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import axiosInstance from "@/api/axios";
 import { useToast } from "@/hooks/use-toast";
 import { Badge } from "@/components/ui/badge";
@@ -10,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { AlertTriangle, BarChart3, Check, ChevronDown, ChevronUp, ExternalLink, Flag, Pencil, Plus, RotateCcw, Search, X } from "lucide-react";
+import { AlertTriangle, BarChart3, Check, ChevronDown, ChevronUp, ExternalLink, Flag, Pencil, Plus, Rss, RotateCcw, Search, X } from "lucide-react";
 import { JOB_STATUSES, JOB_TYPES, JobListing, JobListingInput, JobReport, JobStatus, JobWeek } from "@/types/job";
 
 const PER_PAGE = 20;
@@ -112,6 +113,7 @@ export const JobsManagement = () => {
   const [reports, setReports] = useState<JobReport[] | null>(null);
   const [weeks, setWeeks] = useState<JobWeek[] | null>(null);
   const [showWeeks, setShowWeeks] = useState(false);
+  const [failingSources, setFailingSources] = useState(0);
 
   // Search a moment after typing stops.
   useEffect(() => {
@@ -142,6 +144,8 @@ export const JobsManagement = () => {
   useEffect(() => {
     axiosInstance.get("/jobs/admin/activity", { params: { weeks: 8 } })
       .then(({ data }) => setWeeks(data.data.weeks)).catch(() => setWeeks(null));
+    axiosInstance.get("/jobs/admin/sources")
+      .then(({ data }) => setFailingSources(data.data.failing)).catch(() => setFailingSources(0));
   }, []);
 
   const openReports = async (job: JobListing) => {
@@ -247,8 +251,23 @@ export const JobsManagement = () => {
           <h1 className="text-2xl font-bold text-gray-900">Jobs</h1>
           <p className="text-gray-500">New listings wait here until someone approves them. Students only see approved jobs.</p>
         </div>
-        <Button onClick={startAdd}><Plus className="mr-1 h-4 w-4" />Add a job</Button>
+        <div className="flex gap-2">
+          <Button asChild variant="outline"><Link to="/jobs/sources"><Rss className="mr-1 h-4 w-4" />Sources</Link></Button>
+          <Button onClick={startAdd}><Plus className="mr-1 h-4 w-4" />Add a job</Button>
+        </div>
       </div>
+
+      {failingSources > 0 && (
+        <Card className="border-red-200 bg-red-50">
+          <CardContent className="flex flex-wrap items-center gap-2 p-4 text-sm text-red-900">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            {failingSources === 1
+              ? "1 source hasn't been read for several mornings, so its adverts are being missed."
+              : `${failingSources} sources haven't been read for several mornings, so their adverts are being missed.`}
+            <Link to="/jobs/sources" className="font-medium underline">See sources</Link>
+          </CardContent>
+        </Card>
+      )}
 
       {thisWeek && (
         <Card>
