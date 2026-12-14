@@ -229,6 +229,9 @@ export const JobsManagement = () => {
     { id: "link", label: `The apply link goes to ${approving.employer}'s own site or careers page`, detail: host(approving.applyUrl) },
     { id: "fee", label: "The advert doesn't ask students to pay anything, such as an application or training fee" },
     { id: "suits", label: "The role suits students or recent graduates" },
+    ...(approving.draftedAutomatically
+      ? [{ id: "draft", label: "The details and summary match the advert", detail: "They were drafted automatically, so check each against the original." }]
+      : []),
   ] : [];
   const approvalBlockers = approving ? [
     ...(missing(approving).length ? [`Add the ${missing(approving).join(", ")} first.`] : []),
@@ -350,6 +353,9 @@ export const JobsManagement = () => {
                       <p className="font-semibold text-gray-900">{job.title} <span className="font-normal text-gray-500">· {job.employer}</span></p>
                       {(status === "all" || status === "reported") && <Badge variant={job.status === "live" ? "default" : "outline"}>{statusLabel(job.status)}</Badge>}
                     </div>
+                    {job.asksForPayment && (
+                      <p className="flex items-center gap-1.5 text-sm font-medium text-red-700"><AlertTriangle className="h-4 w-4 shrink-0" />The advert asks applicants to pay. Adverts that charge students shouldn't go live.</p>
+                    )}
                     {job.summary
                       ? <p className="line-clamp-4 whitespace-pre-line text-sm text-gray-700">{job.summary}</p>
                       : <p className="text-sm italic text-gray-400">No summary yet</p>}
@@ -373,6 +379,7 @@ export const JobsManagement = () => {
                     <p className="text-xs text-gray-500">
                       {job.source === "manual" ? `Added by hand${job.addedBy ? ` by ${person(job.addedBy)}` : ""}` : `Collected from ${job.source}`}
                       {job.addedAt && ` on ${day(job.addedAt)}`}
+                      {job.draftedAutomatically && " · details and summary drafted automatically"}
                       {job.approvedAt && ` · approved by ${person(job.approvedBy)} on ${day(job.approvedAt)}`}
                       {job.closedAt && ` · closed by ${person(job.closedBy)} on ${day(job.closedAt)}`}
                     </p>
@@ -543,6 +550,9 @@ export const JobsManagement = () => {
                   {approving.deadline ? `${deadlinePassed(approving) ? "The deadline passed on" : "Open until"} ${day(approving.deadline)}` : "No deadline given"}
                 </p>
               </div>
+              {approving.asksForPayment && (
+                <p className="flex items-center gap-1.5 font-medium text-red-700"><AlertTriangle className="h-4 w-4 shrink-0" />The advert looks like it asks applicants to pay. Read it closely before approving.</p>
+              )}
               {approvalBlockers.map((b) => <p key={b} className="flex items-center gap-1.5 text-amber-700"><AlertTriangle className="h-4 w-4" />{b}</p>)}
             </div>
           )}
