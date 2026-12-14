@@ -42,6 +42,10 @@ export interface JobListing {
 	rejectionReason: string | null;
 	closedAt: string | null;
 	closedBy: string | null;
+	/** The advert asks applicants to pay something, a common sign of a scam. */
+	asksForPayment: boolean;
+	/** The details and summary were drafted automatically from the advert, for a reviewer to check. */
+	draftedAutomatically: boolean;
 	/** Totals so far. They never say who viewed or clicked. */
 	views: number;
 	applyClicks: number;
