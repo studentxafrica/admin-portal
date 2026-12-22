@@ -39,6 +39,40 @@ interface Form { kind: JobSourceKind | ""; name: string; address: string; employ
 const EMPTY: Form = { kind: "", name: "", address: "", employer: "", linkPattern: "" };
 
 /** Where job adverts are collected from each morning, for administrators to add, pause and remove. */
+interface RunResult {
+  found: number;
+  /** New or changed adverts passed on, including those waiting for the AI check. */
+  passedOn: number;
+  waitingForCheck?: number;
+  /** Adverts the employer took down, whether or not they had a listing, and what happened to those that did. */
+  takenDown?: number;
+  listingsClosed?: number;
+  listingsRejected?: number;
+  error: string | null;
+}
+
+const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** What reading a source just did, for the message after "Read now". */
+const describeRun = (result: RunResult) => {
+  const checking = result.waitingForCheck ?? 0;
+  const forReview = result.passedOn - checking;
+  const parts: string[] = [];
+  if (forReview) parts.push(`${count(forReview, "advert")} new or changed, now in Jobs for review.`);
+  if (checking) parts.push(`${count(checking, "new advert")} to be checked automatically first. They reach Jobs once that's done, which can take up to a day.`);
+  if (!result.passedOn) parts.push("Nothing new to review.");
+  if (result.takenDown) {
+    const closed = result.listingsClosed ?? 0;
+    const rejected = result.listingsRejected ?? 0;
+    const ended = [
+      closed ? `${count(closed, "live listing")} closed` : "",
+      rejected ? `${count(rejected, "listing")} waiting for review ${rejected === 1 ? "was" : "were"} rejected` : "",
+    ].filter(Boolean);
+    parts.push(`${count(result.takenDown, "advert")} taken down by the employer${ended.length ? `: ${ended.join(" and ")}.` : ", none of them listed."}`);
+  }
+  return parts.join(" ");
+};
+
 export const JobSources = () => {
   const { toast } = useToast();
   const [sources, setSources] = useState<JobSource[] | null>(null);
@@ -81,15 +115,9 @@ export const JobSources = () => {
     setBusy(`run-${source.id}`);
     try {
       const { data } = await axiosInstance.post(`/jobs/admin/sources/${source.id}/run`);
-      const result = data.data as { found: number; passedOn: number; takenDown?: number; error: string | null };
+      const result = data.data as RunResult;
       if (result.error) toast({ title: `${source.name} couldn't be read`, description: result.error, variant: "destructive" });
-      else toast({
-        title: `${source.name}: ${result.found === 1 ? "1 advert" : `${result.found} adverts`} found`,
-        description: [
-          result.passedOn ? `${result.passedOn} new or changed, now waiting for review in Jobs.` : "Nothing new to review.",
-          result.takenDown ? `${result.takenDown} taken down by the employer, so their listings have closed.` : "",
-        ].filter(Boolean).join(" "),
-      });
+      else toast({ title: `${source.name}: ${count(result.found, "advert")} found`, description: describeRun(result) });
     } catch (error) {
       toast({ title: "That didn't work", description: message(error, "Try again in a moment."), variant: "destructive" });
     } finally {
