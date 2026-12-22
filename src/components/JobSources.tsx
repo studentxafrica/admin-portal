@@ -59,7 +59,7 @@ const describeRun = (result: RunResult) => {
   const forReview = result.passedOn - checking;
   const parts: string[] = [];
   if (forReview) parts.push(`${count(forReview, "advert")} new or changed, now in Jobs for review.`);
-  if (checking) parts.push(`${count(checking, "new advert")} to be checked automatically first. They reach Jobs once that's done, usually within the hour.`);
+  if (checking) parts.push(`${count(checking, "new advert")} to be checked automatically first. They reach Jobs once that's done, which can take up to a day.`);
   if (!result.passedOn) parts.push("Nothing new to review.");
   if (result.takenDown) {
     const closed = result.listingsClosed ?? 0;
