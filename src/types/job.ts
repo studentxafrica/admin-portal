@@ -41,7 +41,15 @@ export interface JobListing {
 	rejectedBy: string | null;
 	rejectionReason: string | null;
 	closedAt: string | null;
+	/** Who closed it: "admin:<username>", or "automatic" when it closed by itself. */
 	closedBy: string | null;
+	/** Why it closed by itself: its deadline passed, or the employer took the advert down. */
+	closedReason: string | null;
+	/** When and why a live listing came back for review by itself. Cleared once it's decided on. */
+	returnedAt: string | null;
+	returnReason: string | null;
+	/** Set while the daily check finds the apply link not working. It comes back for review after 3 days. */
+	applyLinkProblem: { since: string; problem: string; days: number } | null;
 	/** The advert asks applicants to pay something, a common sign of a scam. */
 	asksForPayment: boolean;
 	/** The details and summary were drafted automatically from the advert, for a reviewer to check. */

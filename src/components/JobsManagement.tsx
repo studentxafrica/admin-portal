@@ -55,6 +55,10 @@ const day = (iso: string) => new Date(iso.length === 10 ? `${iso}T12:00:00+03:00
 /** Today in Kenya, as YYYY-MM-DD, which is what deadlines are compared with. */
 const todayInKenya = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Nairobi" }).format(new Date());
 const person = (who: string | null) => (who ?? "").replace(/^admin:/, "");
+/** " by tim", or " automatically" for what the daily run did by itself. */
+const by = (who: string | null) => (who === "automatic" ? " automatically" : who ? ` by ${person(who)}` : "");
+/** The daily check sends a listing back for review after its apply link fails this many days in a row. */
+const LINK_FAILURE_DAYS = 3;
 const host = (url: string | null) => {
   if (!url) return null;
   try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; }
@@ -374,14 +378,32 @@ export const JobsManagement = () => {
                       </button>
                     )}
                     {job.status === "rejected" && job.rejectionReason && (
-                      <p className="text-sm text-red-700">Rejected{job.rejectedBy && ` by ${person(job.rejectedBy)}`}{job.rejectedAt && ` on ${day(job.rejectedAt)}`}: {job.rejectionReason}</p>
+                      <p className="text-sm text-red-700">Rejected{by(job.rejectedBy)}{job.rejectedAt && ` on ${day(job.rejectedAt)}`}: {job.rejectionReason}</p>
+                    )}
+                    {job.status === "pending" && job.returnReason && (
+                      <p className="flex items-start gap-1.5 text-sm text-amber-700">
+                        <RotateCcw className="mt-0.5 h-4 w-4 shrink-0" />
+                        <span>Back for review{job.returnedAt && ` since ${day(job.returnedAt)}`}: {job.returnReason}</span>
+                      </p>
+                    )}
+                    {job.status === "closed" && job.closedReason && (
+                      <p className="text-sm text-gray-600">Closed{by(job.closedBy)}{job.closedAt && ` on ${day(job.closedAt)}`}: {job.closedReason}</p>
+                    )}
+                    {job.status === "live" && job.applyLinkProblem && (
+                      <p className="flex items-start gap-1.5 text-sm text-amber-700">
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                        <span>
+                          The apply link hasn't worked since {day(job.applyLinkProblem.since)}: {job.applyLinkProblem.problem}.
+                          {" "}If it still fails {job.applyLinkProblem.days >= LINK_FAILURE_DAYS - 1 ? "tomorrow" : `for ${plural(LINK_FAILURE_DAYS - job.applyLinkProblem.days, "more day")}`}, the listing comes off the Jobs tab and back here for review. Fix the link to stop that.
+                        </span>
+                      </p>
                     )}
                     <p className="text-xs text-gray-500">
                       {job.source === "manual" ? `Added by hand${job.addedBy ? ` by ${person(job.addedBy)}` : ""}` : `Collected from ${job.source}`}
                       {job.addedAt && ` on ${day(job.addedAt)}`}
                       {job.draftedAutomatically && " · details and summary drafted automatically"}
                       {job.approvedAt && ` · approved by ${person(job.approvedBy)} on ${day(job.approvedAt)}`}
-                      {job.closedAt && ` · closed by ${person(job.closedBy)} on ${day(job.closedAt)}`}
+                      {job.closedAt && !job.closedReason && ` · closed${by(job.closedBy)} on ${day(job.closedAt)}`}
                     </p>
                     {(job.status === "live" || job.status === "closed") && (
                       <p className="text-xs text-gray-500">{plural(job.views, "view")} · {plural(job.applyClicks, "Apply click")}</p>
@@ -603,7 +625,7 @@ export const JobsManagement = () => {
                   <p className="font-medium text-gray-900">{r.reasonLabel}</p>
                   {r.details && <p className="mt-1 whitespace-pre-line text-gray-700">{r.details}</p>}
                   <p className="mt-1 text-xs text-gray-500">
-                    {day(r.reportedAt)}{r.resolvedAt && ` · dealt with${r.resolvedBy ? ` by ${person(r.resolvedBy)}` : ""} on ${day(r.resolvedAt)}`}
+                    {day(r.reportedAt)}{r.resolvedAt && ` · dealt with${r.resolvedBy === "automatic" ? " when the listing closed" : by(r.resolvedBy)} on ${day(r.resolvedAt)}`}
                   </p>
                 </li>
               ))}

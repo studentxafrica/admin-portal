@@ -81,11 +81,14 @@ export const JobSources = () => {
     setBusy(`run-${source.id}`);
     try {
       const { data } = await axiosInstance.post(`/jobs/admin/sources/${source.id}/run`);
-      const result = data.data as { found: number; passedOn: number; error: string | null };
+      const result = data.data as { found: number; passedOn: number; takenDown?: number; error: string | null };
       if (result.error) toast({ title: `${source.name} couldn't be read`, description: result.error, variant: "destructive" });
       else toast({
         title: `${source.name}: ${result.found === 1 ? "1 advert" : `${result.found} adverts`} found`,
-        description: result.passedOn ? `${result.passedOn} new or changed, now waiting for review in Jobs.` : "Nothing new to review.",
+        description: [
+          result.passedOn ? `${result.passedOn} new or changed, now waiting for review in Jobs.` : "Nothing new to review.",
+          result.takenDown ? `${result.takenDown} taken down by the employer, so their listings have closed.` : "",
+        ].filter(Boolean).join(" "),
       });
     } catch (error) {
       toast({ title: "That didn't work", description: message(error, "Try again in a moment."), variant: "destructive" });
