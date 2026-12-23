@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { AlertTriangle, ArrowLeft, ExternalLink, Pause, Pencil, Play, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { JobSource, JobSourceHealth, JobSourceKind } from "@/types/job";
+import { DroppedAdverts } from "@/components/DroppedAdverts";
 
 const message = (error: unknown, fallback: string) =>
   (error as { response?: { data?: { message?: string } } })?.response?.data?.message || fallback;
@@ -164,7 +165,7 @@ export const JobSources = () => {
           <h1 className="text-2xl font-bold text-gray-900">Job sources</h1>
           <p className="max-w-2xl text-gray-500">
             Where new adverts are collected from every morning. New ones wait for review in Jobs, after senior roles,
-            roles outside Kenya and closed adverts are left out.
+            roles outside Kenya and closed adverts are left out. Those left out are listed below.
           </p>
         </div>
         <Button onClick={startAdd}><Plus className="mr-1 h-4 w-4" />Add a source</Button>
@@ -237,6 +238,8 @@ export const JobSources = () => {
           </CardContent>
         </Card>
       )}
+
+      {sources && <DroppedAdverts sources={sources} />}
 
       <Dialog open={!!editing} onOpenChange={(o) => !o && setEditing(null)}>
         <DialogContent className="sm:max-w-lg">

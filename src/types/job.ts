@@ -120,3 +120,16 @@ export interface JobSource {
 	lastFound: number | null;
 	lastNew: number | null;
 }
+
+/** A collected advert found unsuitable, still up on the employer's site. */
+export interface DroppedAdvert {
+	id: string;
+	title: string;
+	url: string;
+	/** Null if its source has since been removed. */
+	source: string | null;
+	/** ai: the AI check found it unsuitable. other: its title, place or deadline did. */
+	droppedBy: "ai" | "other";
+	reason: string | null;
+	foundAt: string | null;
+}
