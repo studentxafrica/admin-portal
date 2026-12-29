@@ -17,6 +17,7 @@ import {
   Bell,
   Search,
   BriefcaseBusiness,
+  Briefcase,
 } from 'lucide-react';
 import {
   Sidebar,
@@ -49,6 +50,7 @@ export const AdminSidebar = ({ activeTab, onTabChange }: SidebarProps) => {
     { id: 'applications', label: 'Business Applications', icon: BriefcaseBusiness },
     { id: 'offers', label: 'Offers & Coupons', icon: Gift },
     { id: 'drops', label: 'StudentXmas', icon: Ticket },
+    { id: 'jobs', label: 'Jobs', icon: Briefcase },
     { id: 'analytics', label: 'Analytics', icon: BarChart3 },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
