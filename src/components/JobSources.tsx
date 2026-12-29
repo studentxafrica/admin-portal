@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -34,10 +35,11 @@ const ADDRESS_HELP: Record<JobSourceKind, { label: string; placeholder: string; 
   workable: { label: "Board name", placeholder: "acme", help: "The name in the board's address, e.g. acme from apply.workable.com/acme." },
   reliefweb: { label: "Country code", placeholder: "ken", help: "Three letters, e.g. ken for Kenya. Early-career jobs only." },
   careers_page: { label: "Careers page address", placeholder: "https://", help: "The page that lists the employer's openings. Pages built in the browser, or that only link to a separate recruitment site, find nothing: add the recruitment site instead." },
+  feed: { label: "Feed address", placeholder: "https://", help: "The address of a job board's RSS or Atom feed, often linked as \"RSS\" or \"XML feed\". Feeds are read every two hours. Check that the board offers the feed for others to use." },
 };
 
-interface Form { kind: JobSourceKind | ""; name: string; address: string; employer: string; linkPattern: string }
-const EMPTY: Form = { kind: "", name: "", address: "", employer: "", linkPattern: "" };
+interface Form { kind: JobSourceKind | ""; name: string; address: string; employer: string; linkPattern: string; kenyaOnly: boolean }
+const EMPTY: Form = { kind: "", name: "", address: "", employer: "", linkPattern: "", kenyaOnly: false };
 
 /** Where job adverts are collected from each morning, for administrators to add, pause and remove. */
 interface RunResult {
@@ -133,7 +135,10 @@ export const JobSources = () => {
 
   const startAdd = () => { setForm(EMPTY); setEditing("new"); };
   const startEdit = (source: JobSource) => {
-    setForm({ kind: source.kind, name: source.name, address: source.address, employer: source.employer ?? "", linkPattern: source.options.link_pattern ?? "" });
+    setForm({
+      kind: source.kind, name: source.name, address: source.address, employer: source.employer ?? "",
+      linkPattern: source.options.link_pattern ?? "", kenyaOnly: !!source.options.kenya_only,
+    });
     setEditing(source);
   };
 
@@ -141,11 +146,13 @@ export const JobSources = () => {
     if (!editing || !form.kind) return;
     const body = {
       name: form.name.trim(), address: form.address.trim(), employer: form.employer.trim() || null,
-      options: form.kind === "careers_page" && form.linkPattern.trim() ? { link_pattern: form.linkPattern.trim() } : {},
+      options: form.kind === "careers_page" && form.linkPattern.trim() ? { link_pattern: form.linkPattern.trim() }
+        : form.kind === "feed" && form.kenyaOnly ? { kenya_only: true } : {},
     };
+    const when = form.kind === "feed" ? "within two hours" : "tomorrow morning";
     return editing === "new"
       ? act("save", () => axiosInstance.post("/jobs/admin/sources", { ...body, kind: form.kind }),
-        `${body.name} added. It will be read tomorrow morning, or use Read now.`, () => setEditing(null))
+        `${body.name} added. It will be read ${when}, or use Read now.`, () => setEditing(null))
       : act("save", () => axiosInstance.put(`/jobs/admin/sources/${editing.id}`, body), `${body.name} updated`, () => setEditing(null));
   };
 
@@ -203,11 +210,12 @@ export const JobSources = () => {
                   </div>
                   <p className="flex flex-wrap items-center gap-x-1 text-sm text-gray-600">
                     {source.kindLabel} ·{" "}
-                    {source.kind === "careers_page"
+                    {source.kind === "careers_page" || source.kind === "feed"
                       ? <a href={source.address} target="_blank" rel="noopener noreferrer" className="inline-flex max-w-full items-center gap-1 truncate text-green-700 hover:underline">{source.address.replace(/^https?:\/\/(www\.)?/, "")}<ExternalLink className="h-3.5 w-3.5 shrink-0" /></a>
                       : <span className="font-mono text-xs">{source.address}</span>}
                     {source.employer && source.employer !== source.name && <span>· listed as {source.employer}</span>}
                     {source.options.link_pattern && <span>· adverts under <span className="font-mono text-xs">{source.options.link_pattern}</span></span>}
+                    {source.options.kenya_only && <span>· all in Kenya</span>}
                   </p>
                   {(source.lastSuccessAt || source.lastRunAt) && (
                     <p className="text-xs text-gray-500">
@@ -271,7 +279,22 @@ export const JobSources = () => {
               <div className="space-y-1.5">
                 <Label htmlFor="source-employer">Employer</Label>
                 <Input id="source-employer" value={form.employer} maxLength={128} placeholder="Co-operative Bank of Kenya" onChange={(e) => setForm({ ...form, employer: e.target.value })} />
-                <p className="text-xs text-gray-500">The employer named on its listings. Leave empty to use the name above.</p>
+                <p className="text-xs text-gray-500">
+                  {form.kind === "feed"
+                    ? "Only for adverts that don't name their own employer. Leave empty to use the name above."
+                    : "The employer named on its listings. Leave empty to use the name above."}
+                </p>
+              </div>
+            )}
+            {form.kind === "feed" && (
+              <div className="flex items-start gap-2">
+                <Checkbox id="source-kenya" checked={form.kenyaOnly} className="mt-0.5" onCheckedChange={(checked) => setForm({ ...form, kenyaOnly: checked === true })} />
+                <div className="space-y-1">
+                  <Label htmlFor="source-kenya">All its jobs are in Kenya</Label>
+                  <p className="text-xs text-gray-500">
+                    For a Kenyan job board. Otherwise adverts that don't name a town in Kenya are left out as being elsewhere.
+                  </p>
+                </div>
               </div>
             )}
             {form.kind === "careers_page" && (

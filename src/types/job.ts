@@ -96,7 +96,7 @@ export interface JobListingInput {
 	sourceUrl: string | null;
 }
 
-export type JobSourceKind = "greenhouse" | "lever" | "workable" | "reliefweb" | "careers_page";
+export type JobSourceKind = "greenhouse" | "lever" | "workable" | "reliefweb" | "careers_page" | "feed";
 /** failing: 3 or more runs in a row have failed. */
 export type JobSourceHealth = "working" | "last_failed" | "failing" | "paused" | "not_run";
 
@@ -108,7 +108,7 @@ export interface JobSource {
 	kindLabel: string;
 	address: string;
 	employer: string | null;
-	options: { link_pattern?: string };
+	options: { link_pattern?: string; kenya_only?: boolean };
 	status: "active" | "paused";
 	health: JobSourceHealth;
 	addedAt: string | null;
